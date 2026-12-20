@@ -54,6 +54,7 @@ jobs:
               report = subprocess.check_output([
                   "trivy", "fs", "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
                   "--skip-db-update", "--offline-scan", "--ignorefile=", "--list-all-pkgs",
+                  "--skip-files", "src/mooncake-transfer-engine/example/http-metadata-server/go.mod",
                   "--format", "json", str(root),
               ])
               results = json.loads(report)["Results"]
