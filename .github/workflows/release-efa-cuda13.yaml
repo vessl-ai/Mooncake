@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '!v*.vessl.*'
 
 # Publishes mooncake-transfer-engine-efa-cuda13, the CUDA 13-aware AWS EFA wheel.
 jobs:

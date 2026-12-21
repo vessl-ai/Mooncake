@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '!v*.vessl.*'
 
 jobs:
   # manylinux2_28 for the toolchain only (USE_CUDA=OFF); keeps the glibc floor

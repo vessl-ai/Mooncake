@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '!v*.vessl.*'
 
 # Publishes mooncake-transfer-engine-efa-non-cuda, the CPU/DRAM AWS EFA wheel.
 jobs:

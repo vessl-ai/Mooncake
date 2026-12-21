@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '!v*.vessl.*'
 
 jobs:
   # Skip semver pre-release tags (e.g. v1.0.0-rc1); those are handled by pre-release.yaml.
