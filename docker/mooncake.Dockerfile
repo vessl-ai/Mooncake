@@ -49,6 +49,18 @@ RUN apt-get update && \
     apt-get purge -y --auto-remove software-properties-common && \
     rm -rf /var/lib/apt/lists/*
 
+# Keep the unqualified package for existing callers. Only the EFA build
+# needs libfabric headers. Mooncake loads libfabric at runtime.
+ARG MOONCAKE_WHEEL_VARIANT=default
+RUN if [ "${MOONCAKE_WHEEL_VARIANT}" = efa-cuda13 ]; then \
+        curl -fsSL --retry 3 -o /tmp/libfabric.tar.gz \
+            https://github.com/ofiwg/libfabric/archive/refs/tags/v1.18.3.tar.gz && \
+        echo "b68fddcc91bc513d036b7cf026f607592febee4bfb5582fe47e4a4bfcb4eb825  /tmp/libfabric.tar.gz" | sha256sum -c - && \
+        mkdir -p /opt/libfabric && \
+        tar xzf /tmp/libfabric.tar.gz -C /opt/libfabric --strip-components=1 libfabric-1.18.3/include/rdma && \
+        rm /tmp/libfabric.tar.gz; \
+    fi
+
 WORKDIR /workspace
 COPY . /workspace
 
@@ -58,7 +70,15 @@ RUN bash dependencies.sh -y
 # Configure and build the wheel in one layer, then remove build/ only after
 # auditwheel has resolved libraries from it. The large intermediate tree is
 # therefore not retained in the builder image or BuildKit cache.
-RUN mkdir -p build && \
+RUN case "${MOONCAKE_WHEEL_VARIANT}" in \
+        default) ;; \
+        cuda13) export CU13_BUILD=1 ;; \
+        efa-cuda13) \
+            export EFA_CU13_BUILD=1; \
+            set -- -DUSE_EFA=ON -DUSE_INTRA_NVLINK=OFF -DLIBFABRIC_INCLUDE_DIR=/opt/libfabric/include ;; \
+        *) echo "Unknown wheel variant: ${MOONCAKE_WHEEL_VARIANT}" >&2; exit 1 ;; \
+    esac && \
+    mkdir -p build && \
     cd build && \
     cmake -G Ninja .. \
         -DBUILD_UNIT_TESTS=OFF \
@@ -68,7 +88,7 @@ RUN mkdir -p build && \
         -DWITH_EP=ON \
         -DSTORE_USE_ETCD=ON \
         -DPython3_EXECUTABLE=/usr/bin/python${PYTHON_VERSION} \
-        -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} && \
+        -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} "$@" && \
     export LIBRARY_PATH=/usr/local/cuda/lib64/stubs:$LIBRARY_PATH && \
     cmake --build . --parallel "${BUILD_JOBS}" && \
     cd /workspace && \
