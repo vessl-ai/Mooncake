@@ -7,6 +7,11 @@
 # Stage cudalibs: take stub libcuda and libcudart from the CUDA devel image
 FROM nvidia/cuda:13.0.3-devel-ubuntu22.04@sha256:3869b846a8cc495ce11c172d87cfc0da8874b910d14a9810bec6b6182e9ee9f8 AS cudalibs
 
+# Fork only (docker/master.Dockerfile is unchanged): Magma builds its master image here.
+# Stage wheel is empty. Replace it with --build-context wheel=<dir or image> to install
+# the .whl in its root instead of the published package.
+FROM scratch AS wheel
+
 # Final image. Must be trixie (glibc 2.41): the aarch64 wheel is manylinux_2_39
 # (needs glibc >= 2.39), which bookworm (2.36) cannot satisfy.
 FROM python:3.12-slim-trixie@sha256:d764629ce0ddd8c71fd371e9901efb324a95789d2315a47db7e4d27e78f1b0e9
@@ -27,7 +32,12 @@ ARG PIP_INDEX_URL=https://pypi.org/simple
 #     devices are visible in /sys/class/infiniband and /dev/infiniband is passed in.
 # It must come from apt next to libibverbs1: both are built from the rdma-core source
 # package and share a private provider ABI, so their versions have to match.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+#
+# Magma's daily scan sets this to the published image whose Debian packages have
+# fixes. A new value re-runs the upgrade below instead of reusing its cached layer.
+ARG DEBIAN_UPDATES_SINCE=none
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
         ca-certificates libibverbs1 ibverbs-providers libnuma1 libcurl4t64 libstdc++6 tini \
     && rm -rf /var/lib/apt/lists/*
 
@@ -37,8 +47,9 @@ COPY --from=cudalibs /usr/local/cuda/lib64/libcudart.so.13  /usr/local/lib/libcu
 RUN ldconfig
 
 # Install mooncake, remove torch EP/PG extensions (ep_*/pg_*), chown the package dir to uid 65532 (all in one layer)
-RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" \
-        mooncake-transfer-engine-cuda13==${MOONCAKE_VERSION} \
+RUN --mount=type=bind,from=wheel,target=/wheel \
+    pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" $(ls /wheel/*.whl 2>/dev/null || echo \
+        mooncake-transfer-engine-cuda13==${MOONCAKE_VERSION}) \
     && PKG="$(python3 -c 'import mooncake,os;print(os.path.dirname(mooncake.__file__))')" \
     && rm -f "$PKG"/ep_*.so "$PKG"/pg_*.so \
     && chown -R 65532:65532 "$PKG"
